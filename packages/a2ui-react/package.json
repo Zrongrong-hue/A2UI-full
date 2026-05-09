@@ -1,0 +1,32 @@
+{
+  "name": "a2ui-react",
+  "version": "1.0.0",
+  "description": "基于 React 的 A2UI 协议渲染引擎",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "tsc",
+    "lint": "eslint src --ext .ts,.tsx"
+  },
+  "keywords": [
+    "a2ui",
+    "react",
+    "renderer",
+    "ui-framework"
+  ],
+  "author": "",
+  "license": "ISC",
+  "peerDependencies": {
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0"
+  },
+  "dependencies": {
+    "a2ui-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^18.0.0",
+    "@types/react-dom": "^18.0.0",
+    "typescript": "^5.0.0"
+  }
+}
