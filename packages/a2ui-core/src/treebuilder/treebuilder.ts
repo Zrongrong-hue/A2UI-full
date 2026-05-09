@@ -150,26 +150,30 @@ function buildVNodesFromSurfaceUpdate(
   message: SurfaceUpdateMessage,
   vnodeManager: VNodeManager
 ): Map<string, VNode> {
-  const { surfaceId, components } = message;
+  const { surfaceId, components, parentId } = message;
 
   // 创建 VNode 映射
   const vnodeMap = new Map<string, VNode>();
 
   // 将所有组件转换为 VNode 并添加到管理器
   for (const component of components) {
+    // 组件数据可能是 { type: 'Column', props: {} } 格式
+    const componentType = (component.component as any).type || Object.keys(component.component)[0];
+    const componentProps = (component.component as any).props || Object.values(component.component)[0];
+    
     const vnode: VNode = {
       id: component.id,
       nodeType: determineNodeType(component.component),
-      componentName: Object.keys(component.component)[0],
-      props: Object.values(component.component)[0],
-      children: extractChildIds(Object.values(component.component)[0]),
-      parentId: null,
+      componentName: componentType,
+      props: componentProps,
+      children: extractChildIds(componentProps),
+      parentId: parentId || null,
       surfaceId,
       protocol: JSON.stringify(component),
       weight: component.weight,
-      eventHandlers: extractEventHandlersFromProps(Object.values(component.component)[0]),
-      styles: Object.values(component.component)[0].styles,
-      dataPath: Object.values(component.component)[0].path,
+      eventHandlers: extractEventHandlersFromProps(componentProps),
+      styles: componentProps.styles,
+      dataPath: componentProps.path,
     };
 
     vnodeManager.addNode(vnode);
@@ -268,6 +272,8 @@ function buildTreeNodeRecursive(
     return null;
   }
 
+  console.log('[buildTreeNodeRecursive] Building node:', nodeId, 'with children:', vnode.children);
+
   // 创建渲染树节点
   const treeNode: RenderTreeNode = {
     id: vnode.id,
@@ -285,13 +291,17 @@ function buildTreeNodeRecursive(
   };
 
   // 递归构建子节点
+  console.log('[buildTreeNodeRecursive] Processing', vnode.children.length, 'children for node', nodeId);
   for (const childId of vnode.children) {
+    console.log('[buildTreeNodeRecursive]   → Building child:', childId);
     const childNode = buildTreeNodeRecursive(childId, vnodeManager, errors);
     if (childNode) {
+      console.log('[buildTreeNodeRecursive]   → Added child:', childId);
       treeNode.children.push(childNode);
     }
   }
 
+  console.log('[buildTreeNodeRecursive] Completed node:', nodeId, 'with', treeNode.children.length, 'children');
   return treeNode;
 }
 
@@ -308,6 +318,13 @@ function updateParentChildRelationships(
   const queue: string[] = [rootId];
   const visited = new Set<string>();
 
+  console.log('[TreeBuilder] Starting parent-child relationship update, rootId:', rootId);
+  console.log('[TreeBuilder] All nodes before update:');
+  const allNodesBefore = vnodeManager.getAllNodes();
+  allNodesBefore.forEach((node, id) => {
+    console.log(`  ${id}: parentId=${node.parentId}, children=[${node.children.join(', ')}]`);
+  });
+
   while (queue.length > 0) {
     const nodeId = queue.shift()!;
 
@@ -319,6 +336,7 @@ function updateParentChildRelationships(
 
     const node = vnodeManager.getNode(nodeId);
     if (!node) {
+      console.log('[TreeBuilder] Node not found:', nodeId);
       continue;
     }
 
@@ -330,7 +348,31 @@ function updateParentChildRelationships(
         queue.push(childId);
       }
     }
+    
+    // 处理通过 parentId 关联的子节点
+    const allNodes = vnodeManager.getAllNodes();
+    const newChildren = [...node.children];
+    for (const [otherNodeId, otherNode] of allNodes) {
+      if (otherNode.parentId === nodeId && !visited.has(otherNodeId)) {
+        // 收集所有需要添加的子节点
+        if (!newChildren.includes(otherNodeId)) {
+          newChildren.push(otherNodeId);
+        }
+        queue.push(otherNodeId);
+      }
+    }
+    // 一次性更新 children 数组
+    if (newChildren.length !== node.children.length) {
+      vnodeManager.updateNode(nodeId, { children: newChildren });
+      console.log('[TreeBuilder] Updated children for node', nodeId, ':', newChildren);
+    }
   }
+  
+  console.log('[TreeBuilder] All nodes after update:');
+  const allNodesAfter = vnodeManager.getAllNodes();
+  allNodesAfter.forEach((node, id) => {
+    console.log(`  ${id}: parentId=${node.parentId}, children=[${node.children.join(', ')}]`);
+  });
 }
 
 /**

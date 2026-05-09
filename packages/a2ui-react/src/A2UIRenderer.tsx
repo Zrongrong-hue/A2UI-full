@@ -5,9 +5,9 @@
 
 import React, { useMemo, useEffect, useCallback, useState } from 'react';
 import type { RenderTreeNode, BeginRenderingMessage, SurfaceUpdateMessage } from 'a2ui-core';
-import { createComponentRegistry, ComponentRegistry } from '../registry';
-import { A2UIProvider } from '../context';
-import { renderTree } from '../renderer';
+import { createComponentRegistry, ComponentRegistry } from './registry';
+import { A2UIProvider } from './context';
+import { renderTree } from './renderer';
 
 /**
  * A2UIRenderer 属性接口

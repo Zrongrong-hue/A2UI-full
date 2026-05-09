@@ -78,11 +78,16 @@ export class A2UIServerClient {
     }
   ): Promise<void> {
     return new Promise((resolve, reject) => {
-      const eventSource = new EventSource(`${this.baseUrl}/api/chat/stream`, {
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      } as any);
+      // 构建带查询参数的 URL
+      const params = new URLSearchParams();
+      params.append('message', request.message);
+      if (request.surfaceId) {
+        params.append('surfaceId', request.surfaceId);
+      }
+      
+      const url = `${this.baseUrl}/api/chat/stream?${params.toString()}`;
+      
+      const eventSource = new EventSource(url);
 
       this.eventSource = eventSource;
 
@@ -96,30 +101,56 @@ export class A2UIServerClient {
         callbacks.onMessage?.(data);
       });
 
+      // 累积所有的协议行
+      let protocolBuffer: string[] = [];
+      
       eventSource.addEventListener('a2ui-protocol', (event) => {
-        const data = JSON.parse((event as any).data);
-        callbacks.onProtocol?.(data.protocol);
+        // 直接获取原始数据，不需要 JSON.parse，因为后端发送的是原始 JSONL 字符串
+        const protocol = (event as any).data;
+        console.log('[SSE] Received a2ui-protocol event:', protocol.substring(0, 100) + '...');
+        protocolBuffer.push(protocol);
       });
-
+      
+      // 修改 completed 事件，发送累积的完整协议
       eventSource.addEventListener('completed', (event) => {
+        console.log('[SSE] Received completed event');
         const data = JSON.parse((event as any).data);
+        console.log('[SSE] Completed data:', data);
+        console.log('[SSE] Protocol buffer length:', protocolBuffer.length);
+        // 发送完整的 JSONL 协议（所有行）
+        if (protocolBuffer.length > 0) {
+          const fullProtocol = protocolBuffer.join('\n');
+          console.log('[SSE] Sending full protocol to callback, length:', fullProtocol.length);
+          callbacks.onProtocol?.(fullProtocol);
+        } else {
+          console.warn('[SSE] Protocol buffer is empty!');
+        }
         callbacks.onComplete?.(data);
         eventSource.close();
         resolve();
       });
 
       eventSource.addEventListener('error', (event) => {
-        const data = JSON.parse((event as any).data);
-        callbacks.onError?.(data.error);
-        eventSource.close();
-        reject(new Error(data.error));
+        // 错误处理 - data 可能是 undefined
+        const eventData = (event as any).data;
+        if (eventData) {
+          try {
+            const data = JSON.parse(eventData);
+            callbacks.onError?.(data.error || 'Unknown error');
+            eventSource.close();
+            reject(new Error(data.error || 'Unknown error'));
+          } catch (e) {
+            callbacks.onError?.(eventData);
+            eventSource.close();
+            reject(new Error(eventData));
+          }
+        } else {
+          // EventSource 错误通常是连接问题
+          callbacks.onError?.('Server connection error');
+          eventSource.close();
+          reject(new Error('Server connection error'));
+        }
       });
-
-      // 发送请求
-      // 注意：SSE 通常使用 GET，这里需要在服务器端处理
-      setTimeout(() => {
-        // SSE 连接已建立，服务器会开始推送
-      }, 100);
     });
   }
 

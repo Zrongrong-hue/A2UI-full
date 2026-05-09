@@ -153,26 +153,76 @@ const PlaygroundPage: React.FC = () => {
             console.log('Stream message:', data);
           },
           onProtocol: (protocol) => {
-            console.log('Received protocol:', protocol);
+            console.log('=== Received protocol (raw) ===');
+            console.log('Protocol type:', typeof protocol);
+            console.log('Protocol length:', protocol?.length);
+            console.log('Protocol content:', protocol);
+            console.log('=== End protocol ===');
+            
+            if (!protocol || protocol.trim().length === 0) {
+              console.error('⚠️ WARNING: Protocol is empty!');
+              return;
+            }
+            
+            console.log('Protocol lines count:', protocol.trim().split('\n').length);
+            
+            // 逐行显示协议内容
+            const lines = protocol.trim().split('\n');
+            lines.forEach((line, index) => {
+              console.log(`Line ${index + 1}:`, line);
+              try {
+                const parsed = JSON.parse(line);
+                console.log(`  → Parsed:`, parsed);
+              } catch (e) {
+                console.error(`  → Parse error:`, e);
+              }
+            });
+            
             // 解析并渲染
             const jsonlMessages = parseA2UIJSONL(protocol);
+            console.log('Parsed messages:', jsonlMessages);
+            console.log('Parsed messages count:', jsonlMessages.length);
+            
             const vnodeManager = createVNodeManager();
             const treeBuilder = createTreeBuilder();
 
             for (const msg of jsonlMessages) {
               if (msg.type === 'surfaceUpdate') {
-                treeBuilder.buildFromSurfaceUpdate(msg, vnodeManager);
+                console.log('Building from surfaceUpdate:', msg);
+                console.log('  → parentId:', msg.parentId);
+                console.log('  → components count:', msg.components.length);
+                const result = treeBuilder.buildFromSurfaceUpdate(msg, vnodeManager);
+                console.log('  → Built nodes:', result.size);
               }
             }
+            
+            // 检查所有节点
+            const allNodes = vnodeManager.getAllNodes();
+            console.log('=== All nodes in vnodeManager ===');
+            console.log('Total nodes:', allNodes.size);
+            allNodes.forEach((node, id) => {
+              console.log(`  ${id}: parentId=${node.parentId}, children=${node.children.length}`);
+            });
 
             const beginRenderingMsg = jsonlMessages.find(m => m.type === 'beginRendering');
+            console.log('BeginRendering message:', beginRenderingMsg);
+            
             if (beginRenderingMsg) {
               const result = treeBuilder.buildTree(vnodeManager, beginRenderingMsg);
+              console.log('Build tree result:', result);
               
               if (result.success && result.root) {
+                console.log('Setting render root:', result.root);
+                console.log('Setting node map:', result.nodeMap);
                 setRenderRoot(result.root);
                 setRenderNodeMap(result.nodeMap);
+              } else {
+                console.error('Build tree failed:', result);
+                console.error('Errors:', result.errors);
+                console.error('Node map:', result.nodeMap);
               }
+            } else {
+              console.error('No beginRendering message found');
             }
           },
           onComplete: (data) => {

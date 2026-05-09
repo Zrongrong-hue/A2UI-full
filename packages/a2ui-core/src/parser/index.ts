@@ -19,6 +19,7 @@ export interface SurfaceUpdateMessage {
     component: Record<string, any>;
     weight?: number;
   }>;
+  parentId?: string;
 }
 
 /**
@@ -52,28 +53,36 @@ export function parseA2UIJSONL(jsonlString: string): A2UIMessage[] {
   const messages: A2UIMessage[] = [];
   const lines = jsonlString.trim().split('\n');
 
-  for (const line of lines) {
-    if (!line.trim()) continue;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
 
-    const parsed = JSON.parse(line);
+    try {
+      const parsed = JSON.parse(line);
 
-    if (parsed.surfaceUpdate) {
-      messages.push({
-        type: 'surfaceUpdate',
-        surfaceId: parsed.surfaceUpdate.surfaceId,
-        components: parsed.surfaceUpdate.components,
-      });
-    } else if (parsed.beginRendering) {
-      messages.push({
-        type: 'beginRendering',
-        surfaceId: parsed.beginRendering.surfaceId,
-        root: parsed.beginRendering.root,
-      });
-    } else if (parsed.endSurface) {
-      messages.push({
-        type: 'endSurface',
-        surfaceId: parsed.endSurface.surfaceId,
-      });
+      if (parsed.surfaceUpdate) {
+        messages.push({
+          type: 'surfaceUpdate',
+          surfaceId: parsed.surfaceUpdate.surfaceId,
+          components: parsed.surfaceUpdate.components,
+          parentId: parsed.surfaceUpdate.parentId,
+        });
+      } else if (parsed.beginRendering) {
+        messages.push({
+          type: 'beginRendering',
+          surfaceId: parsed.beginRendering.surfaceId,
+          root: parsed.beginRendering.root,
+        });
+      } else if (parsed.endSurface) {
+        messages.push({
+          type: 'endSurface',
+          surfaceId: parsed.endSurface.surfaceId,
+        });
+      }
+    } catch (error) {
+      console.error(`Failed to parse line ${i + 1}:`, line);
+      console.error('Error:', error);
+      // 跳过无法解析的行
     }
   }
 

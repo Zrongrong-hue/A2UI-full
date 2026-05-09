@@ -42,17 +42,42 @@ app.use(async (ctx, next) => {
 
 // 系统提示词
 const SYSTEM_PROMPT = `You are an AI assistant that generates UI descriptions in A2UI format.
-A2UI is a protocol for describing user interfaces using JSON.
+A2UI is a protocol for describing user interfaces using JSONL (JSON Lines) format.
 
-Your task is to generate A2UI protocol messages in JSONL format.
+Your task is to generate A2UI protocol messages in JSONL format. Each line must be a valid JSON object.
+
+Required Message Format:
+1. Surface Update: {"surfaceUpdate":{"surfaceId":"main","components":[{"id":"comp1","component":{"type":"Column","props":{}}}]}}
+   - components: Array of component objects
+   - Each component object must have: id, component (with type and props)
+2. Begin Rendering: {"beginRendering":{"surfaceId":"main","root":"comp1"}}
 
 Component Types:
 - Text: Display text content (props: text, usageHint)
 - Button: Clickable button (props: child, action)
 - Row: Horizontal layout container (props: children)
 - Column: Vertical layout container (props: children)
+- List: List container (props: type, items) - use for product lists
+- Card: Card component (props: title, cover, children) - use for product cards
+- Grid: Grid layout (props: columns, children)
+- Image: Image component (props: src, alt)
 
-Always respond with valid JSONL (one JSON object per line).`;
+For product lists, use this structure:
+1. Create a Column as the root container
+2. Add Card components for each product
+3. Each Card should contain Text and Button components
+
+Example Response for "生成一个产品列表":
+{"surfaceUpdate":{"surfaceId":"main","components":[{"id":"col1","component":{"type":"Column","props":{"children":[]}}}]}}
+{"beginRendering":{"surfaceId":"main","root":"col1"}}
+{"surfaceUpdate":{"surfaceId":"main","components":[{"id":"card1","component":{"type":"Card","props":{"title":"Product 1","cover":"https://example.com/img.jpg","children":[]}}}],"parentId":"col1"}}
+
+IMPORTANT:
+- Always use "components" (array) in surfaceUpdate
+- Each component in the array must have "id" and "component" fields
+- Always respond with valid JSONL (one JSON object per line)
+- Do NOT wrap the response in markdown code blocks
+- Do NOT add any explanatory text, only JSONL lines`;
 
 // 路由：健康检查
 router.get('/health', async (ctx) => {
@@ -96,12 +121,15 @@ router.post('/api/chat', async (ctx) => {
       console.log('[Chat] Response:', content);
     }
 
+    // 清理 markdown 代码块标记
+    const cleanedContent = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+
     // 解析协议
-    const messages = parseA2UIMessages(content);
+    const messages = parseA2UIMessages(cleanedContent);
 
     ctx.body = {
       messages,
-      protocol: content,
+      protocol: cleanedContent,
       warnings: [],
     };
   } catch (error: any) {
@@ -111,6 +139,87 @@ router.post('/api/chat', async (ctx) => {
       error: 'Failed to generate UI',
       message: error.message,
     };
+  }
+});
+
+// 路由：流式聊天接口 (SSE)
+router.get('/api/chat/stream', async (ctx) => {
+  // 禁用 Koa 的自动响应处理，手动控制 SSE 流
+  ctx.respond = false;
+  
+  try {
+    // 从 query 或 body 获取参数
+    const message = ctx.query.message || (ctx.request.body as any)?.message;
+    const surfaceId = ctx.query.surfaceId || (ctx.request.body as any)?.surfaceId || 'main';
+
+    if (!message) {
+      ctx.res.statusCode = 400;
+      ctx.res.write(JSON.stringify({ error: 'Message is required' }));
+      ctx.res.end();
+      return;
+    }
+
+    if (DEBUG) {
+      console.log('[Stream Chat] Request:', { message, surfaceId });
+    }
+
+    // 设置 SSE 响应头
+    ctx.res.setHeader('Content-Type', 'text/event-stream');
+    ctx.res.setHeader('Cache-Control', 'no-cache');
+    ctx.res.setHeader('Connection', 'keep-alive');
+    ctx.res.setHeader('Access-Control-Allow-Origin', '*');
+    ctx.res.statusCode = 200;
+
+    // 调用 Qwen API
+    const response = await client.chat.completions.create({
+      model: DEFAULT_MODEL,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: `Generate UI for: ${message}` },
+      ],
+      temperature: 0.7,
+      max_tokens: 4096,
+    });
+
+    let content = response.choices[0]?.message?.content || '';
+
+    // 清理 markdown 代码块标记
+    content = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+
+    if (DEBUG) {
+      console.log('[Stream Chat] Response:', content);
+    }
+
+    // 解析协议
+    const messages = parseA2UIMessages(content);
+
+    // 逐行发送协议消息 (SSE 格式要求)
+    const lines = content.split('\n').filter(line => line.trim());
+    console.log('[Stream Chat] Sending', lines.length, 'protocol lines via SSE');
+    for (const line of lines) {
+      // 验证每一行是否是有效的 JSON
+      try {
+        JSON.parse(line);
+        ctx.res.write(`event: a2ui-protocol\ndata: ${line}\n\n`);
+        if (DEBUG) {
+          console.log('[Stream Chat] Sent line:', line);
+        }
+      } catch (e) {
+        console.error('[Stream Chat] Invalid JSON line:', line);
+        console.error('[Stream Chat] Error:', e);
+      }
+    }
+    
+    // 发送完成消息
+    console.log('[Stream Chat] Sending completed event with messageCount:', messages.length);
+    ctx.res.write(`event: completed\ndata: ${JSON.stringify({ success: true, messageCount: messages.length })}\n\n`);
+    ctx.res.end();
+    
+  } catch (error: any) {
+    console.error('[Stream Chat] Error:', error.message);
+    ctx.res.statusCode = 500;
+    ctx.res.write(`event: error\ndata: ${JSON.stringify({ error: error.message })}\n\n`);
+    ctx.res.end();
   }
 });
 

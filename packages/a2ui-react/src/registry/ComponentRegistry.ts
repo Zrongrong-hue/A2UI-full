@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Text, Button, Row, Column } from '../components';
+import { Text, Button, Row, Column, Card, List, Grid, Image, Table, TableRow, TableCell, TableHeader } from '../components';
 
 /**
  * 组件类型映射
@@ -27,8 +27,19 @@ const DEFAULT_COMPONENTS: ComponentMap = {
   // 容器组件
   Row,
   Column,
-  List: Column,
+  List,
+  Card,
+  Grid,
   Stack: Column,
+  
+  // 媒体组件
+  Image,
+  
+  // 表格组件
+  Table,
+  TableRow,
+  TableCell,
+  TableHeader,
 };
 
 /**
