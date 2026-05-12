@@ -155,11 +155,48 @@ function buildVNodesFromSurfaceUpdate(
   // 创建 VNode 映射
   const vnodeMap = new Map<string, VNode>();
 
+  console.log('[TreeBuilder] Building VNodes from surfaceUpdate:', {
+    surfaceId,
+    componentsCount: components.length,
+    parentId
+  });
+
   // 将所有组件转换为 VNode 并添加到管理器
   for (const component of components) {
-    // 组件数据可能是 { type: 'Column', props: {} } 格式
-    const componentType = (component.component as any).type || Object.keys(component.component)[0];
-    const componentProps = (component.component as any).props || Object.values(component.component)[0];
+    // 组件数据可能是以下格式之一:
+    // 1. { type: 'Column', props: {} }
+    // 2. { Column: { children: {...} } }
+    // 3. { Column: {} }
+    
+    let componentType: string;
+    let componentProps: Record<string, any>;
+    
+    // 尝试格式 1: { type: 'Column', props: {} }
+    if ((component.component as any).type) {
+      componentType = (component.component as any).type;
+      componentProps = (component.component as any).props || {};
+    } else {
+      // 尝试格式 2 和 3: { Column: {...} }
+      componentType = Object.keys(component.component)[0];
+      const rawProps = Object.values(component.component)[0];
+      
+      // 如果值本身包含 children 或其他属性，直接使用
+      // 否则包装成 props 对象
+      if (rawProps && typeof rawProps === 'object') {
+        componentProps = rawProps;
+      } else {
+        componentProps = {};
+      }
+    }
+    
+    console.log('[TreeBuilder] Component props:', {
+      id: component.id,
+      type: componentType,
+      hasProps: !!componentProps,
+      propsKeys: Object.keys(componentProps),
+      textProp: componentProps?.text,
+      childProp: componentProps?.child
+    });
     
     const vnode: VNode = {
       id: component.id,
@@ -175,6 +212,12 @@ function buildVNodesFromSurfaceUpdate(
       styles: componentProps.styles,
       dataPath: componentProps.path,
     };
+
+    console.log('[TreeBuilder] Created VNode:', {
+      id: vnode.id,
+      children: vnode.children,
+      parentId: vnode.parentId
+    });
 
     vnodeManager.addNode(vnode);
     vnodeMap.set(vnode.id, vnode);
@@ -196,15 +239,31 @@ function buildRenderTree(
   const errors: BuildError[] = [];
   const { surfaceId, root: rootId } = beginRenderingMessage;
 
-  // 获取根节点
+  // 获取所有节点
+  const allNodes = vnodeManager.getAllNodes();
+  
+  // 验证根节点是否存在
   const rootNode = vnodeManager.getNode(rootId);
 
   if (!rootNode) {
+    const availableNodeIds = Array.from(allNodes.keys());
     errors.push({
       type: 'INVALID_ROOT',
-      message: `Root node with id ${rootId} not found`,
+      message: `Root node with id ${rootId} not found. Available node IDs: ${availableNodeIds.join(', ') || 'none'}`,
       nodeId: rootId,
     });
+
+    // 尝试找到最接近的根节点候选
+    const surfaceNodes = Array.from(allNodes.values()).filter(n => n.surfaceId === surfaceId);
+    if (surfaceNodes.length > 0) {
+      const potentialRoots = surfaceNodes.filter(n => n.parentId === null);
+      if (potentialRoots.length > 0) {
+        errors.push({
+          type: 'MISSING_NODE',
+          message: `Found ${potentialRoots.length} potential root node(s) for surface ${surfaceId}: ${potentialRoots.map(n => n.id).join(', ')}`,
+        });
+      }
+    }
 
     return {
       root: null,
@@ -212,6 +271,25 @@ function buildRenderTree(
       errors,
       success: false,
     };
+  }
+
+  // 验证所有引用的子节点是否存在
+  const missingChildren = new Set<string>();
+  for (const [nodeId, node] of allNodes) {
+    if (node.surfaceId === surfaceId) {
+      for (const childId of node.children) {
+        if (!allNodes.has(childId)) {
+          missingChildren.add(childId);
+        }
+      }
+    }
+  }
+
+  if (missingChildren.size > 0) {
+    errors.push({
+      type: 'MISSING_NODE',
+      message: `The following child nodes are referenced but not defined: ${Array.from(missingChildren).join(', ')}`,
+    });
   }
 
   // 更新父子关系
@@ -541,16 +619,44 @@ function determineNodeType(componentData: Record<string, any>): VNodeType {
 function extractChildIds(props: Record<string, any>): string[] {
   const children: string[] = [];
 
+  if (!props) return children;
+
+  // 处理 { explicitList: [...] } 格式
   if (props.children?.explicitList && Array.isArray(props.children.explicitList)) {
     children.push(...props.children.explicitList);
   }
 
+  // 处理单个 child 字符串
   if (typeof props.child === 'string') {
     children.push(props.child);
   }
 
+  // 处理 children 数组
   if (Array.isArray(props.children)) {
-    children.push(...props.children);
+    // 过滤出字符串类型的子节点 ID
+    for (const child of props.children) {
+      if (typeof child === 'string') {
+        children.push(child);
+      } else if (child && typeof child === 'object' && child.id) {
+        // 如果子节点是对象且有 id 字段
+        children.push(child.id);
+      }
+    }
+  }
+
+  // 处理 children 是对象的情况 (可能是嵌套结构)
+  if (props.children && typeof props.children === 'object' && !Array.isArray(props.children)) {
+    // 尝试从对象中提取 children 数组
+    const childrenObj = props.children;
+    if (childrenObj.children && Array.isArray(childrenObj.children)) {
+      for (const child of childrenObj.children) {
+        if (typeof child === 'string') {
+          children.push(child);
+        } else if (child && typeof child === 'object' && child.id) {
+          children.push(child.id);
+        }
+      }
+    }
   }
 
   return children;

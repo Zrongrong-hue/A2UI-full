@@ -55,19 +55,36 @@ export const Button: React.FC<ButtonProps> = ({
     }
   };
 
-  // 合并样式
+  // 合并样式 - 添加更美观的默认样式
   const baseStyles: React.CSSProperties = {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: '8px 16px',
+    padding: '10px 20px',
+    fontSize: '14px',
+    fontWeight: '500',
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.6 : 1,
-    border: '1px solid #ccc',
-    borderRadius: '4px',
-    backgroundColor: '#fff',
+    border: '1px solid #4a90e2',
+    borderRadius: '6px',
+    backgroundColor: disabled ? '#e0e0e0' : '#4a90e2',
+    color: disabled ? '#999' : '#ffffff',
+    transition: 'all 0.2s ease',
+    boxShadow: disabled ? 'none' : '0 2px 4px rgba(74, 144, 226, 0.3)',
+    minWidth: '80px',
     ...styles,
   };
+  
+  // 调试日志
+  console.log('[Button Component] Received props:', {
+    id: props.id || props.key,
+    hasChild: !!child,
+    childType: typeof child,
+    childConstructor: child?.constructor?.name,
+    hasChildren: !!children,
+    childrenType: Array.isArray(children) ? 'array' : typeof children,
+    children: children
+  });
 
   return (
     <button

@@ -6,7 +6,7 @@
 import React from 'react';
 import type { RenderTreeNode } from 'a2ui-core';
 import { ComponentRegistry } from '../registry';
-import { extractExplicitList, extractEventHandlers, mergeStyles, resolveNodeReference } from './utils';
+import { extractExplicitList, extractEventHandlers, mergeStyles } from './utils';
 
 /**
  * 渲染器配置接口
@@ -55,11 +55,30 @@ export function renderTreeNode(
     );
   }
 
-  // 准备 props
+  // 准备 props，过滤掉 A2UI 特有的属性
+  const A2UI_INTERNAL_PROPS = new Set([
+    'isPassword',      // TextField 的内部属性
+    'usageHint',       // Text 组件的使用提示
+    'textFieldType',   // TextField 类型
+    'explicitList',    // 子节点列表（已单独处理）
+    'child',           // 单个子节点引用（已单独处理）
+  ]);
+  
   const props: Record<string, any> = {
     key: node.id,
-    ...node.props,
   };
+  
+  // 只添加非 A2UI 内部属性到 props
+  for (const [key, value] of Object.entries(node.props)) {
+    if (!A2UI_INTERNAL_PROPS.has(key)) {
+      props[key] = value;
+    }
+  }
+  
+  if (debug) {
+    console.log('[A2UI Renderer] Original node.props for', node.id, ':', JSON.stringify(node.props, null, 2));
+    console.log('[A2UI Renderer] Filtered props for', node.id, ':', JSON.stringify({ ...props, key: undefined }, null, 2));
+  }
 
   // 合并样式
   if (node.styles) {
@@ -73,16 +92,73 @@ export function renderTreeNode(
   // 处理子节点
   const explicitList = extractExplicitList(node.props);
   
+  if (debug) {
+    console.log('[A2UI Renderer] Processing children for node:', node.id, {
+      componentName: node.componentName,
+      hasExplicitList: !!explicitList,
+      explicitListLength: explicitList?.length,
+      hasNodeChildren: !!node.children && node.children.length > 0,
+      hasChildProp: !!node.props.child,
+      childPropValue: node.props.child
+    });
+  }
+  
   if (explicitList && explicitList.length > 0) {
     // 使用 explicitList (来自 A2UI 协议)
+    if (debug) {
+      console.log('[A2UI Renderer] Using explicitList for node:', node.id);
+    }
     props.children = explicitList.map((childId: string) => {
       if (typeof childId === 'string') {
-        return resolveNodeReference(childId, nodeMap, registry, allNodes);
+        // 内联 resolveNodeReference 的逻辑
+        // 检查是否已经处理过
+        if (allNodes.has(childId)) {
+          return allNodes.get(childId);
+        }
+
+        // 获取节点
+        const childNode = nodeMap.get(childId);
+        if (!childNode) {
+          console.warn(`[A2UI Renderer] Node ${childId} not found in nodeMap`);
+          return null;
+        }
+
+        // 递归渲染节点
+        const rendered = renderTreeNode(childNode, nodeMap, registry, allNodes, config);
+        allNodes.set(childId, rendered);
+        
+        return rendered;
       }
       return childId;
     });
+  } else if (node.props.child && typeof node.props.child === 'string') {
+    // 处理单个 child 引用（用于 Button 等组件）- 优先于 node.children
+    const childId = node.props.child;
+    if (debug) {
+      console.log('[A2UI Renderer] Using child prop for node:', node.id, 'childId:', childId);
+    }
+    
+    if (allNodes.has(childId)) {
+      props.children = allNodes.get(childId);
+    } else {
+      const childNode = nodeMap.get(childId);
+      if (childNode) {
+        const rendered = renderTreeNode(childNode, nodeMap, registry, allNodes, config);
+        allNodes.set(childId, rendered);
+        props.children = rendered;
+      } else {
+        console.warn(`[A2UI Renderer] Child node ${childId} not found`);
+        props.children = null;
+      }
+    }
+    
+    // 重要：删除原始的 child 属性，避免组件同时收到 child 和 children
+    delete props.child;
   } else if (node.children && node.children.length > 0) {
     // 使用 RenderTreeNode 中的 children
+    if (debug) {
+      console.log('[A2UI Renderer] Using node.children for node:', node.id);
+    }
     props.children = node.children.map((childNode) =>
       renderTreeNode(childNode, nodeMap, registry, allNodes, config)
     );

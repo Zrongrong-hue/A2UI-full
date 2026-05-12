@@ -19,11 +19,6 @@ export function extractExplicitList(props: Record<string, any>): React.ReactNode
     return props.children.explicitList;
   }
 
-  // 处理单个 child
-  if (typeof props.child === 'string') {
-    return [props.child];
-  }
-
   // 处理 children 数组
   if (Array.isArray(props.children)) {
     return props.children;

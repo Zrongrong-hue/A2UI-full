@@ -30,11 +30,11 @@ export const Column: React.FC<ColumnProps> = ({
   explicitList,
   align = 'stretch',
   justify = 'start',
-  gap = '8px',
+  gap = '12px',
   styles,
   ...props
 }) => {
-  // 合并样式
+  // 合并样式 - 添加更美观的默认样式
   const baseStyles: React.CSSProperties = {
     display: 'flex',
     flexDirection: 'column',
@@ -45,6 +45,8 @@ export const Column: React.FC<ColumnProps> = ({
       ? 'space-around' 
       : `flex-${justify}`,
     gap,
+    padding: '16px',
+    minHeight: '100px',
     ...styles,
   };
 

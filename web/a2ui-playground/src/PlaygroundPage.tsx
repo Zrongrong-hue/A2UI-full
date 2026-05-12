@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { a2uiClient, type ChatRequest, type EventRequest } from './api/A2UIServerClient';
+import { a2uiClient, type ChatRequest, type EventRequest, fixProtocolFormat } from './api/A2UIServerClient';
 import { A2UIRenderer } from 'a2ui-react';
 import { parseA2UIJSONL, createVNodeManager, createTreeBuilder } from 'a2ui-core';
 
@@ -56,8 +56,12 @@ const PlaygroundPage: React.FC = () => {
 
       const response = await a2uiClient.chat(request);
 
+      // 修复 AI 生成的错误格式
+      const fixedProtocol = fixProtocolFormat(response.protocol);
+      console.log('[PlaygroundPage] Fixed protocol:', fixedProtocol.substring(0, 500) + '...');
+
       // 解析 A2UI 协议
-      const jsonlMessages = parseA2UIJSONL(response.protocol);
+      const jsonlMessages = parseA2UIJSONL(fixedProtocol);
       const vnodeManager = createVNodeManager();
       const treeBuilder = createTreeBuilder();
 
@@ -70,12 +74,29 @@ const PlaygroundPage: React.FC = () => {
 
       const beginRenderingMsg = jsonlMessages.find(m => m.type === 'beginRendering');
       if (beginRenderingMsg) {
-        const result = treeBuilder.buildTree(vnodeManager, beginRenderingMsg);
+        // 验证根节点是否存在
+        const allNodes = vnodeManager.getAllNodes();
+        const rootNode = vnodeManager.getNode(beginRenderingMsg.root);
         
-        if (result.success && result.root) {
-          setRenderRoot(result.root);
-          setRenderNodeMap(result.nodeMap);
+        if (!rootNode) {
+          const availableNodeIds = Array.from(allNodes.keys());
+          const errorMsg = `根节点 "${beginRenderingMsg.root}" 不存在。可用的组件 ID: ${availableNodeIds.join(', ') || '无'}`;
+          console.error('[PlaygroundPage]', errorMsg);
+          setError(errorMsg);
+        } else {
+          const result = treeBuilder.buildTree(vnodeManager, beginRenderingMsg);
+          
+          if (result.success && result.root) {
+            setRenderRoot(result.root);
+            setRenderNodeMap(result.nodeMap);
+          } else {
+            console.error('[PlaygroundPage] Build tree failed:', result);
+            console.error('[PlaygroundPage] Errors:', result.errors);
+            setError(`构建树失败：${result.errors.map(e => e.message).join(', ')}`);
+          }
         }
+      } else {
+        setError('未找到 beginRendering 消息');
       }
 
       // 添加助手响应
@@ -107,8 +128,11 @@ const PlaygroundPage: React.FC = () => {
 
       const response = await a2uiClient.handleEvent(request);
 
+      // 修复 AI 生成的错误格式
+      const fixedProtocol = fixProtocolFormat(response.protocol);
+
       // 解析并更新 UI
-      const jsonlMessages = parseA2UIJSONL(response.protocol);
+      const jsonlMessages = parseA2UIJSONL(fixedProtocol);
       const vnodeManager = createVNodeManager();
       const treeBuilder = createTreeBuilder();
 
@@ -156,7 +180,6 @@ const PlaygroundPage: React.FC = () => {
             console.log('=== Received protocol (raw) ===');
             console.log('Protocol type:', typeof protocol);
             console.log('Protocol length:', protocol?.length);
-            console.log('Protocol content:', protocol);
             console.log('=== End protocol ===');
             
             if (!protocol || protocol.trim().length === 0) {
@@ -164,22 +187,12 @@ const PlaygroundPage: React.FC = () => {
               return;
             }
             
-            console.log('Protocol lines count:', protocol.trim().split('\n').length);
-            
-            // 逐行显示协议内容
-            const lines = protocol.trim().split('\n');
-            lines.forEach((line, index) => {
-              console.log(`Line ${index + 1}:`, line);
-              try {
-                const parsed = JSON.parse(line);
-                console.log(`  → Parsed:`, parsed);
-              } catch (e) {
-                console.error(`  → Parse error:`, e);
-              }
-            });
+            // 修复 AI 生成的错误格式
+            const fixedProtocol = fixProtocolFormat(protocol);
+            console.log('[PlaygroundPage] Fixed protocol:', fixedProtocol.substring(0, 500) + '...');
             
             // 解析并渲染
-            const jsonlMessages = parseA2UIJSONL(protocol);
+            const jsonlMessages = parseA2UIJSONL(fixedProtocol);
             console.log('Parsed messages:', jsonlMessages);
             console.log('Parsed messages count:', jsonlMessages.length);
             
@@ -402,7 +415,41 @@ const PlaygroundPage: React.FC = () => {
               UI Preview
             </h2>
             
-            {renderRoot ? (
+            {error ? (
+              <div style={{ 
+                padding: '24px',
+                backgroundColor: '#fee2e2',
+                border: '1px solid #fca5a5',
+                borderRadius: '8px',
+                color: '#dc2626',
+              }}>
+                <h3 style={{ marginTop: 0, marginBottom: '12px', fontSize: '18px' }}>
+                  ⚠️ UI 渲染失败
+                </h3>
+                <p style={{ marginBottom: '16px', fontSize: '14px' }}>
+                  {error}
+                </p>
+                <details style={{ fontSize: '13px' }}>
+                  <summary style={{ cursor: 'pointer', marginBottom: '8px' }}>
+                    📖 查看解决方案
+                  </summary>
+                  <div style={{ marginTop: '12px', lineHeight: 1.6 }}>
+                    <p><strong>可能的原因：</strong></p>
+                    <ul>
+                      <li>AI 生成的协议中，根节点 ID 与组件定义不匹配</li>
+                      <li>组件引用的子节点 ID 不存在</li>
+                      <li>协议格式不正确</li>
+                    </ul>
+                    <p><strong>建议：</strong></p>
+                    <ul>
+                      <li>尝试重新发送请求</li>
+                      <li>使用更明确的提示词，如："创建一个登录页面，根组件 ID 使用 'root'"</li>
+                      <li>查看控制台日志了解详细的协议内容</li>
+                    </ul>
+                  </div>
+                </details>
+              </div>
+            ) : renderRoot ? (
               <A2UIRenderer
                 root={renderRoot}
                 nodeMap={renderNodeMap}

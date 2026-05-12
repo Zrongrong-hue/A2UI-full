@@ -110,8 +110,18 @@ export function createRouter(
         }
       );
 
+      // 记录 AI 生成的原始响应
+      console.log('[API] AI raw response:', fullResponse.substring(0, 500) + '...');
+
       // 解析并发送最终协议
       const result = protocolGenerator.generate(fullResponse);
+      
+      console.log('[API] Parse result:', {
+        success: result.success,
+        messageCount: result.messages.length,
+        errors: result.errors,
+        warnings: result.warnings,
+      });
       
       if (result.success) {
         connection.sendA2UIMessage(protocolGenerator.serialize(result.messages));

@@ -14,6 +14,61 @@ export interface ChatResponse {
   warnings: string[];
 }
 
+/**
+ * 修复 AI 生成的错误组件格式
+ * 将 {"type": "X", "props": {...}} 转换为 {"X": {...}}
+ */
+export function fixComponentFormat(component: any): any {
+  if (!component || !component.component) {
+    return component;
+  }
+  
+  const comp = component.component;
+  
+  // 如果是错误格式：{"type": "X", "props": {...}}
+  if (comp.type && typeof comp.type === 'string' && comp.props !== undefined) {
+    const componentType = comp.type;
+    const props = comp.props;
+    
+    // 转换为正确格式：{"X": {...}}
+    return {
+      ...component,
+      component: {
+        [componentType]: props
+      }
+    };
+  }
+  
+  return component;
+}
+
+/**
+ * 修复协议中的组件格式错误
+ */
+export function fixProtocolFormat(protocol: string): string {
+  try {
+    const lines = protocol.trim().split('\n');
+    const fixedLines = lines.map(line => {
+      try {
+        const obj = JSON.parse(line);
+        
+        // 处理 surfaceUpdate 消息
+        if (obj.surfaceUpdate && obj.surfaceUpdate.components) {
+          obj.surfaceUpdate.components = obj.surfaceUpdate.components.map(fixComponentFormat);
+        }
+        
+        return JSON.stringify(obj);
+      } catch {
+        return line; // 解析失败的行保持原样
+      }
+    });
+    
+    return fixedLines.join('\n');
+  } catch {
+    return protocol; // 整体解析失败则返回原始协议
+  }
+}
+
 export interface EventRequest {
   surfaceId: string;
   actionName: string;

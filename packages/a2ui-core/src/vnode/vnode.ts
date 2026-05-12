@@ -96,16 +96,42 @@ function determineNodeType(componentData: Record<string, any>): VNodeType {
 function extractChildIds(props: Record<string, any>): string[] {
   const children: string[] = [];
 
+  // 处理 { explicitList: [...] } 格式
   if (props.children?.explicitList && Array.isArray(props.children.explicitList)) {
     children.push(...props.children.explicitList);
   }
 
+  // 处理单个 child 字符串
   if (typeof props.child === 'string') {
     children.push(props.child);
   }
 
+  // 处理 children 数组
   if (Array.isArray(props.children)) {
-    children.push(...props.children);
+    // 过滤出字符串类型的子节点 ID
+    for (const child of props.children) {
+      if (typeof child === 'string') {
+        children.push(child);
+      } else if (child && typeof child === 'object' && child.id) {
+        // 如果子节点是对象且有 id 字段
+        children.push(child.id);
+      }
+    }
+  }
+
+  // 处理 children 是对象的情况 (可能是嵌套结构)
+  if (props.children && typeof props.children === 'object' && !Array.isArray(props.children)) {
+    // 尝试从对象中提取 children 数组
+    const childrenObj = props.children;
+    if (childrenObj.children && Array.isArray(childrenObj.children)) {
+      for (const child of childrenObj.children) {
+        if (typeof child === 'string') {
+          children.push(child);
+        } else if (child && typeof child === 'object' && child.id) {
+          children.push(child.id);
+        }
+      }
+    }
   }
 
   return children;

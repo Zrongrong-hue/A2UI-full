@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Text, Button, Row, Column, Card, List, Grid, Image, Table, TableRow, TableCell, TableHeader } from '../components';
+import { Text, Button, Row, Column, Card, List, Grid, Image, Table, TableRow, TableCell, TableHeader, Input } from '../components';
 
 /**
  * 组件类型映射
@@ -40,6 +40,10 @@ const DEFAULT_COMPONENTS: ComponentMap = {
   TableRow,
   TableCell,
   TableHeader,
+  
+  // 表单组件
+  Input,
+  TextField: Input,  // TextField 映射到 Input
 };
 
 /**

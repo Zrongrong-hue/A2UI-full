@@ -57,7 +57,8 @@ export class SSEConnection {
    * 发送 A2UI 协议消息
    */
   sendA2UIMessage(protocol: string): void {
-    this.sendEvent('a2ui-protocol', { protocol });
+    // 直接发送协议字符串，让前端处理
+    this.context.res.write(`event: a2ui-protocol\ndata: ${protocol}\n\n`);
   }
 
   /**

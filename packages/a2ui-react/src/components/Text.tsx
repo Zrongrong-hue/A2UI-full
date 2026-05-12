@@ -47,22 +47,57 @@ export const Text: React.FC<TextProps> = ({
 
   const TagName = getTagName();
   
+  // 根据 usageHint 添加默认样式
+  const getDefaultStyles = (): React.CSSProperties => {
+    const styles: React.CSSProperties = {
+      display: 'inline-block',
+      margin: 0,
+      color: '#333',
+      lineHeight: 1.5,
+    };
+
+    if (usageHint === 'heading' || usageHint === 'title') {
+      styles.fontSize = '28px';
+      styles.fontWeight = 'bold';
+      styles.marginBottom = '16px';
+      styles.color = '#1a1a1a';
+    } else if (usageHint === 'subtitle') {
+      styles.fontSize = '20px';
+      styles.fontWeight = '600';
+      styles.marginBottom = '12px';
+      styles.color = '#555';
+    } else if (usageHint === 'caption') {
+      styles.fontSize = '12px';
+      styles.color = '#888';
+    } else if (usageHint === 'button') {
+      styles.fontSize = '14px';
+      styles.fontWeight = '500';
+    } else {
+      // 默认 body 文本
+      styles.fontSize = '16px';
+    }
+
+    return styles;
+  };
+
   // 合并样式
   const baseStyles: React.CSSProperties = {
-    display: 'inline-block',
+    ...getDefaultStyles(),
     ...styles,
   };
 
-  // 根据 usageHint 添加默认样式
-  if (usageHint === 'heading') {
-    baseStyles.fontSize = '24px';
-    baseStyles.fontWeight = 'bold';
-  } else if (usageHint === 'subtitle') {
-    baseStyles.fontSize = '18px';
-    baseStyles.fontWeight = '600';
-  }
-
   const content = text || children;
+  
+  // 调试日志
+  if (text === undefined && children !== undefined) {
+    console.log('[Text Component] Warning: No text prop, using children:', {
+      componentName: 'Text',
+      hasText: !!text,
+      textValue: text,
+      hasChildren: !!children,
+      childrenType: typeof children
+    });
+  }
 
   return React.createElement(
     TagName,
